@@ -171,10 +171,10 @@ static bool convert_video(const char video_filename[]) {
         if (frame_size.empty()) {
             const cv::Mat current_frame = convert(resized_frame, false, std::nullopt);
             frame_size = cv::Size(current_frame.cols, current_frame.rows);
-            new_filename = get_filename_without_type(video_filename) + "_" + std::to_string(frame_size.width) + "x" + std::to_string(frame_size.height) + "_acsii.avi";
+            new_filename = get_filename_without_type(video_filename) + "_" + std::to_string(frame_size.width) + "x" + std::to_string(frame_size.height) + "_acsii.mp4";
             outputVideo.open(
                 new_filename,
-                cv::VideoWriter::fourcc('M','J','P','G'),
+                cv::VideoWriter::fourcc('a', 'v', 'c', '1'),
                 inputVideo.get(cv::CAP_PROP_FPS),
                 frame_size
                 );
