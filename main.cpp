@@ -7,7 +7,21 @@
 
 #include <chrono>
 
-std::vector<std::string> split(const std::string &string, char delim) {
+static std::ifstream config_file;
+static nlohmann::json config;
+
+static std::vector<std::string> palette;
+static std::vector<int> font_size;
+static int font_height ;
+static bool allow_txt_file;
+static float ratio;
+
+static cv::Ptr<cv::freetype::FreeType2> freetype;
+
+static std::vector<cv::Mat> img_palette;
+
+
+static std::vector<std::string> split(const std::string &string, const char delim) {
     std::stringstream sstream(string);
     std::vector<std::string> result;
     std::string item;
@@ -17,7 +31,7 @@ std::vector<std::string> split(const std::string &string, char delim) {
     return result;
 }
 
-std::string get_filename_without_type(const std::string& path) {
+static std::string get_filename_without_type(const std::string& path) {
     std::vector<std::string> file = split(path, '.');
     file.erase(file.end() - 1);
     std::string file_name;
@@ -27,119 +41,86 @@ std::string get_filename_without_type(const std::string& path) {
     return file_name;
 }
 
-int main(int argc, char** argv) {
-
-    std::ifstream config_file("config.json");
-    nlohmann::json config = nlohmann::json::parse( config_file);
-
-    std::vector<std::string> palette = config["palette"];
-    std::vector<int> font_size = config["font_size"];
-    bool allow_txt_file = config["txt_file"];
-
-    cv::Ptr<cv::freetype::FreeType2> freetype = cv::freetype::createFreeType2();
-    freetype->loadFontData("resources/fonts/DejaVuSansMono.ttf", 0);
-
-    if (argc != 2) {
-        std::cout << "Usage: " << argv[0] << " <FilePath>" << std::endl;
-        return -1;
-    }
-
-    cv::Mat content = cv::imread(argv[1], cv::IMREAD_COLOR);
-
-    if (!content.data) {
-        std::cout << "Could not open or find the image" << std::endl;
-        return -1;
-    }
-
-    std::vector<cv::Mat> img_palette;
-    for (const std::string& character: palette) {
-        cv::Mat character_img(cv::Size(font_size[0],font_size[1]),CV_8UC3);
-        character_img.setTo(cv::Scalar::all(0));
-        freetype->putText(character_img, character,cv::Point(0,0),font_size[1],cv::Scalar(255,255,255),1,cv::LINE_AA,false);
-        img_palette.push_back(character_img);
-    }
-
-    ///
-
-    float ratio_width = std::max(static_cast<float>(font_size[0]) * static_cast<float>(config["ratio"]), 1.0f);
-    float ratio_height = std::max(static_cast<float>(font_size[1]) * static_cast<float>(config["ratio"]), 1.0f);
-
-
-    int cols_count = static_cast<int>(static_cast<float>(content.cols) / ratio_width) ;
-    int rows_count = static_cast<int>(static_cast<float>(content.rows) / ratio_height) ;
-
-    auto resized_content = cv::Mat(rows_count, cols_count, CV_8UC3);
-    cv::resize(content, resized_content, cv::Size(cols_count, rows_count));
+static cv::Mat convert(const cv::Mat &input, bool log, const std::optional<std::string> &file_path) {
 
 
     cv::Mat output(
         cv::Size(
-            resized_content.cols*font_size[0],
-            resized_content.rows*font_size[1]),
+            input.cols*font_size[0],
+            input.rows*font_size[1]),
         CV_8UC3);
 
     output.setTo(cv::Scalar::all(0));
 
-    std::string new_filename(get_filename_without_type(argv[1])+'_'+std::to_string(output.cols)+'x'+std::to_string(output.rows)+'_'+"acsii");
-
     std::ofstream output_txt_file;
 
-    if (allow_txt_file) {
-        output_txt_file = std::ofstream(new_filename + ".txt");
+    bool allow_txt_output = file_path.has_value();
+
+    if (allow_txt_output) {
+        output_txt_file = std::ofstream(*file_path + ".txt");
     }
 
     int last_percent = -1;
-    int percent;
 
-    std::chrono::duration<double> elapsed_seconds{};
-    std::chrono::high_resolution_clock::time_point start;
-    std::chrono::high_resolution_clock::time_point end;
+    for (int row = 0; row < input.rows; row++) {
+        for (int col = 0; col < input.cols; col++) {
+            const auto &pixel = input.at<cv::Vec3b>(row, col);
 
+            const u_int index = std::min(static_cast<int>(round(static_cast<float>(pixel[0]+pixel[1]+pixel[2]) / 765.0f * static_cast<float>(img_palette.size()))),static_cast<int>(img_palette.size())-1);
 
-    for (int row = 0; row < rows_count; row++) {
-        for (int col = 0; col < cols_count; col++) {
-            auto pixel = resized_content.at<cv::Vec3b>(row, col);
-
-            u_int index = std::min(static_cast<int>(round(static_cast<float>(pixel[0]+pixel[1]+pixel[2]) / 765.0f * static_cast<float>(palette.size()))),static_cast<int>(palette.size())-1);
-
-            start = std::chrono::high_resolution_clock::now();
-
-            cv::Point position(col*font_size[0],row*font_size[1]);
+            const cv::Point position(col*font_size[0],row*font_size[1]);
             cv::Rect2i sub_region_rect(position.x, position.y, font_size[0], font_size[1]);
             cv::Mat sub_region = output(sub_region_rect);
             img_palette.at(index).copyTo(sub_region);
 
-            // freetype->putText(
-            //     output,
-            //     palette.at(index),
-            //     cv::Point(
-            //         col*font_size[0],
-            //         row*font_size[1]),
-            //     font_size[1],
-            //     cv::Scalar::all(255),
-            //     -1,
-            //     cv::LINE_AA,
-            //     false
-            //     );
-
-            end = std::chrono::high_resolution_clock::now();
-
-            elapsed_seconds += end - start;
-
-            if (allow_txt_file) {
+            if (allow_txt_output) {
                 output_txt_file << palette.at(index);
             }
         }
-        if (allow_txt_file) {
+        if (allow_txt_output) {
             output_txt_file << "\n";
         }
 
-        percent = static_cast<int>((static_cast<float>(row) / static_cast<float>(rows_count)) * 100);
-        if (percent > last_percent) {
-            std::cout << "\r" << "Processing : " << percent << "%" << std::flush;
-            last_percent = percent;
+        if (log) {
+            if (const int percent = static_cast<int>((static_cast<float>(row) / static_cast<float>(input.rows)) * 100); percent > last_percent) {
+                std::cout << "\r" << "Processing : " << percent << "%" << std::flush;
+                last_percent = percent;
+            }
         }
     }
+    return output;
+}
+
+static bool convert_image(const char image_filename[]) {
+    const cv::Mat content = cv::imread(image_filename, cv::IMREAD_COLOR);
+
+    if (!content.data) {
+        return false;
+    }
+
+    std::cout << std::endl << "File loaded as an image" << std::endl;
+
+    const float ratio_width = std::max(static_cast<float>(font_size[0]) * ratio, 1.0f);
+    const float ratio_height = std::max(static_cast<float>(font_size[1]) * ratio, 1.0f);
+
+    const int cols_count = static_cast<int>(static_cast<float>(content.cols) / ratio_width) ;
+    const int rows_count = static_cast<int>(static_cast<float>(content.rows) / ratio_height) ;
+
+    auto resized_content = cv::Mat(rows_count, cols_count, CV_8UC3);
+    cv::resize(content, resized_content, cv::Size(cols_count, rows_count));
+
+    std::string new_filename(
+        get_filename_without_type(image_filename) + '_' + std::to_string(cols_count * font_size[0]) + 'x' + std::to_string(rows_count * font_size[1]) + '_' + "acsii");
+
+    cv::Mat output;
+
+    if (allow_txt_file) {
+        output = convert(resized_content,true,new_filename);
+    } else {
+        output = convert(resized_content, true, std::nullopt);
+    }
+
+
 
     if (!cv::imwrite(new_filename + ".png", output)) {
         std::cout << "Could save the file" << std::endl;
@@ -151,9 +132,120 @@ int main(int argc, char** argv) {
         std::cout << "\t" << new_filename + ".txt";
     }
 
+    return true;
+}
+
+
+static bool convert_video(const char video_filename[]) {
+
+    cv::VideoCapture inputVideo(video_filename);
+
+    if (!inputVideo.isOpened()) {
+        return false;
+    }
+
+    std::cout << std::endl << "File loaded as a video" << std::endl;
+
+    const float ratio_width = std::max(static_cast<float>(font_size[0]) * ratio, 1.0f);
+    const float ratio_height = std::max(static_cast<float>(font_size[1]) * ratio, 1.0f);
+
+    const int cols_count = static_cast<int>(static_cast<float>(inputVideo.get(cv::CAP_PROP_FRAME_WIDTH)) / ratio_width) ;
+    const int rows_count = static_cast<int>(static_cast<float>(inputVideo.get(cv::CAP_PROP_FRAME_HEIGHT)) / ratio_height) ;
+
+    std::string new_filename;
+
+    cv::VideoWriter outputVideo;
+
+    cv::Mat frame;
+    cv::Mat resized_frame(rows_count, cols_count, CV_8UC3);
+
+    cv::Size frame_size;
+    int frame_counter = 0;
+    const auto frame_count = static_cast<float>(inputVideo.get(cv::CAP_PROP_FRAME_COUNT));
+    int last_percent = -1;
+
+    while (inputVideo.read(frame)) {
+
+        cv::resize(frame, resized_frame, cv::Size(cols_count, rows_count));
+
+        if (frame_size.empty()) {
+            const cv::Mat current_frame = convert(resized_frame, false, std::nullopt);
+            frame_size = cv::Size(current_frame.cols, current_frame.rows);
+            new_filename = get_filename_without_type(video_filename) + "_" + std::to_string(frame_size.width) + "x" + std::to_string(frame_size.height) + "_acsii.avi";
+            outputVideo.open(
+                new_filename,
+                cv::VideoWriter::fourcc('M','J','P','G'),
+                inputVideo.get(cv::CAP_PROP_FPS),
+                frame_size
+                );
+            if (!outputVideo.isOpened()) {
+                std::cout << "Could not open output video for writing" << std::endl;
+                return false;
+            }
+            outputVideo.write(current_frame);
+            continue;
+        }
+        frame_counter += 1;
+
+        outputVideo.write(convert(resized_frame, false, std::nullopt));
+
+        if (const int percent = static_cast<int>((static_cast<float>(frame_counter) / frame_count) * 100); percent > last_percent) {
+            std::cout << "\r" << "Processing : " << percent << "%" << std::flush;
+            last_percent = percent;
+        }
+
+    }
+
+    outputVideo.release();
+
+    std::cout << std::endl << "File(s) saved at : " << "\t" << new_filename;
+
+    return true;
+}
+
+int main(const int argc, char** argv) {
+
+    if (argc != 2) {
+        std::cout << "Usage: " << argv[0] << " <FilePath>" << std::endl;
+        return -1;
+    }
+
+    std::chrono::duration<double> elapsed_seconds{};
+
+    const std::chrono::high_resolution_clock::time_point start = std::chrono::high_resolution_clock::now();
+
+    config_file = std::ifstream("config.json");
+    config = nlohmann::json::parse( config_file);
+
+    palette = config["palette"];
+    font_size = static_cast<std::vector<int>>(config["font_size"]);
+    font_height = config["font_height"];
+    allow_txt_file = config["txt_file"];
+    ratio = config["ratio"];
+
+    freetype = cv::freetype::createFreeType2();
+    freetype->loadFontData("resources/fonts/DejaVuSansMono.ttf", 0);
+
+    for (const std::string& character: palette) {
+        cv::Mat character_img(cv::Size(font_size[0],font_size[1]),CV_8UC3);
+        character_img.setTo(cv::Scalar::all(0));
+        freetype->putText(character_img, character,cv::Point(0,0),font_height,cv::Scalar(255,255,255),1,cv::LINE_AA,false);
+        img_palette.push_back(character_img);
+    }
+
+    const std::string file_path = argv[1];
+
+    if (convert_image(argv[1])) {}
+    else if (convert_video(argv[1])) {}
+    else {std::cout << "Couldn't handle " << file_path << std::endl;}
+
     std::cout << std::endl;
 
-    std::cout << elapsed_seconds.count() << " seconds" << std::endl;
+    const std::chrono::high_resolution_clock::time_point end = std::chrono::high_resolution_clock::now();
+
+    elapsed_seconds += end - start;
+
+    std::cout << "Process ended in : " << elapsed_seconds.count() << " seconds" << std::endl;
 
     return 0;
 }
