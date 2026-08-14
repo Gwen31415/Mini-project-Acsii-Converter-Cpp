@@ -203,6 +203,84 @@ static bool convert_video(const char video_filename[]) {
     return true;
 }
 
+static void convert_stream(const int device_index = 0) {
+
+    cv::VideoCapture inputStream(device_index);
+
+    if (!inputStream.isOpened()) {
+        std::cout << "Camera index out of range" << std::endl;
+        return;
+    }
+
+    std::cout << std::endl << "Stream Loaded" << std::endl;
+
+    const float ratio_width = std::max(static_cast<float>(font_size[0]) * ratio, 1.0f);
+    const float ratio_height = std::max(static_cast<float>(font_size[1]) * ratio, 1.0f);
+
+    const int cols_count = static_cast<int>(static_cast<float>(inputStream.get(cv::CAP_PROP_FRAME_WIDTH)) / ratio_width) ;
+    const int rows_count = static_cast<int>(static_cast<float>(inputStream.get(cv::CAP_PROP_FRAME_HEIGHT)) / ratio_height) ;
+
+
+
+    cv::namedWindow("Test", cv::WINDOW_NORMAL);
+
+    cv::Mat frame;
+    cv::Mat resized_frame(rows_count, cols_count, CV_8UC3);
+
+    cv::Size frame_size;
+
+    while (true) {
+
+        std::cout << 1 << std::endl;
+
+        inputStream >> frame;
+
+        cv::resize(frame, resized_frame, cv::Size(cols_count, rows_count));
+
+
+        if (frame_size.empty()) {
+            const cv::Mat current_frame = convert(resized_frame, false, std::nullopt);
+            frame_size = cv::Size(current_frame.cols, current_frame.rows);
+            // outputVideo.open(
+            //     new_filename,
+            //     cv::VideoWriter::fourcc('a', 'v', 'c', '1'),
+            //     inputVideo.get(cv::CAP_PROP_FPS),
+            //     frame_size
+            //     );
+            // if (!outputVideo.isOpened()) {
+            //     std::cout << "Could not open output video for writing" << std::endl;
+            //     return false;
+            // }
+            // outputVideo.write(current_frame);
+            cv::imshow(
+            "Test",
+            current_frame
+            );
+            continue;
+        }
+
+        if (frame.empty()) {
+            break;
+        }
+
+        cv::imshow(
+            "Test",
+            convert(resized_frame, false, std::nullopt)
+            );
+
+        if (cv::waitKey(1) == 27) {
+            std::cout << std::endl << "Exiting..." << std::endl;
+            break;
+        }
+    }
+
+    std::cout << "Stream ended" << std::endl;
+
+    inputStream.release();
+    cv::destroyAllWindows();
+
+}
+
 int main(const int argc, char** argv) {
 
     if (argc != 2) {
@@ -235,7 +313,11 @@ int main(const int argc, char** argv) {
 
     const std::string file_path = argv[1];
 
-    if (convert_image(argv[1])) {}
+    if (47<*argv[1] && *argv[1]<58) {
+        int cam_index;
+        std::from_chars(argv[1],argv[1] + std::strlen(argv[1]),cam_index,10);
+        convert_stream(cam_index);
+    } else if (convert_image(argv[1])) {}
     else if (convert_video(argv[1])) {}
     else {std::cout << "Couldn't handle " << file_path << std::endl;}
 
