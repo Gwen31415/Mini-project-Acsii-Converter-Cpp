@@ -10,15 +10,25 @@
 static std::ifstream config_file;
 static nlohmann::json config;
 
+static std::vector colors({
+    cv::Scalar(1,1,1),
+    cv::Scalar(1,0,0),
+    cv::Scalar(0,1,0),
+    cv::Scalar(0,0,1),
+    cv::Scalar(0,1,1),
+    cv::Scalar(1,0,1),
+    cv::Scalar(1,1,0),
+});
 static std::vector<std::string> palette;
 static std::vector<int> font_size;
 static int font_height ;
 static bool allow_txt_file;
 static float ratio;
+static double color_bias;
 
 static cv::Ptr<cv::freetype::FreeType2> freetype;
 
-static std::vector<cv::Mat> img_palette;
+static std::vector<std::vector<cv::Mat>> img_palette(colors.size());
 
 
 static std::vector<std::string> split(const std::string &string, const char delim) {
@@ -66,12 +76,37 @@ static cv::Mat convert(const cv::Mat &input, bool log, const std::optional<std::
         for (int col = 0; col < input.cols; col++) {
             const auto &pixel = input.at<cv::Vec3b>(row, col);
 
-            const u_int index = std::min(static_cast<int>(round(static_cast<float>(pixel[0]+pixel[1]+pixel[2]) / 765.0f * static_cast<float>(img_palette.size()))),static_cast<int>(img_palette.size())-1);
+            const u_int index = std::min(static_cast<int>(round(static_cast<float>(pixel[0]+pixel[1]+pixel[2]) / 765.0f * static_cast<float>(palette.size()))),static_cast<int>(palette.size())-1);
 
             const cv::Point position(col*font_size[0],row*font_size[1]);
             cv::Rect2i sub_region_rect(position.x, position.y, font_size[0], font_size[1]);
             cv::Mat sub_region = output(sub_region_rect);
-            img_palette.at(index).copyTo(sub_region);
+            if (color_bias == 0) {
+                img_palette.at(0).at(index).copyTo(sub_region);
+            } else {
+
+                double max_value = std::max({pixel[0], pixel[1],pixel[2]});
+                cv::Scalar normalized_color = pixel / max_value;
+
+                std::vector<double> dist(colors.size() - 1);
+
+                for (int i = 1; i < colors.size(); i++) {
+
+                    cv::Scalar dist_scalar;
+                    cv::absdiff(normalized_color, colors[i], dist_scalar);
+                    dist[i-1] = dist_scalar[0] + dist_scalar[1] + dist_scalar[2];
+                }
+
+                auto min_it = std::ranges::min_element(dist);
+                double closest_dist = *min_it;
+                int closest_dist_index = std::distance(dist.begin(), min_it);
+
+                if (closest_dist < color_bias) {
+                    img_palette.at(closest_dist_index+1).at(index).copyTo(sub_region);
+                } else {
+                    img_palette.at(0).at(index).copyTo(sub_region);
+                }
+            }
 
             if (allow_txt_output) {
                 output_txt_file << palette.at(index);
@@ -300,6 +335,7 @@ int main(const int argc, char** argv) {
     font_height = config["font_height"];
     allow_txt_file = config["txt_file"];
     ratio = config["ratio"];
+    color_bias = config["color_bias"];
 
     freetype = cv::freetype::createFreeType2();
     freetype->loadFontData("resources/fonts/DejaVuSansMono.ttf", 0);
@@ -308,7 +344,11 @@ int main(const int argc, char** argv) {
         cv::Mat character_img(cv::Size(font_size[0],font_size[1]),CV_8UC3);
         character_img.setTo(cv::Scalar::all(0));
         freetype->putText(character_img, character,cv::Point(0,0),font_height,cv::Scalar(255,255,255),1,cv::LINE_AA,false);
-        img_palette.push_back(character_img);
+        for (int i=0; i<colors.size(); i++) {
+            cv::Mat result;
+            cv::multiply(character_img, colors[i], result);
+            img_palette.at(i).push_back(result);
+        }
     }
 
     const std::string file_path = argv[1];

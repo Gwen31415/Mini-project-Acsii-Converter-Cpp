@@ -3,5 +3,6 @@
   "font_size" : [7,10],
   "font_height" :  10,
   "txt_file" : false,
-  "ratio" : 0.5
+  "ratio" : 0.5,
+  "color_bias" : 0.1
 }
