@@ -205,22 +205,28 @@ static bool convert_video(const char video_filename[]) {
 
 static void convert_stream(const int device_index = 0) {
 
-    cv::VideoCapture inputStream(device_index);
+    // cv::VideoCapture inputStream(device_index);
+    //
+    // if (!inputStream.isOpened()) {
+    //     std::cout << "Camera index out of range" << std::endl;
+    //     return;
+    // }
+    //
+    // inputStream.set(cv::CAP_PROP_FOURCC, cv::VideoWriter::fourcc('M','J','P','G'));
 
-    if (!inputStream.isOpened()) {
-        std::cout << "Camera index out of range" << std::endl;
-        return;
-    }
+    cv::Mat inputStream = cv::imread("resources/test.jpg", cv::IMREAD_COLOR);
 
     std::cout << std::endl << "Stream Loaded" << std::endl;
+
+    cv::VideoWriter outputStream;
 
     const float ratio_width = std::max(static_cast<float>(font_size[0]) * ratio, 1.0f);
     const float ratio_height = std::max(static_cast<float>(font_size[1]) * ratio, 1.0f);
 
-    const int cols_count = static_cast<int>(static_cast<float>(inputStream.get(cv::CAP_PROP_FRAME_WIDTH)) / ratio_width) ;
-    const int rows_count = static_cast<int>(static_cast<float>(inputStream.get(cv::CAP_PROP_FRAME_HEIGHT)) / ratio_height) ;
+    const int cols_count = static_cast<int>(static_cast<float>(inputStream.size[0]) / ratio_width);
+    const int rows_count = static_cast<int>(static_cast<float>(inputStream.size[1]) / ratio_height);
 
-
+    std::chrono::high_resolution_clock::time_point previous_frame_end = std::chrono::high_resolution_clock::now();
 
     cv::namedWindow("Test", cv::WINDOW_NORMAL);
 
@@ -231,9 +237,9 @@ static void convert_stream(const int device_index = 0) {
 
     while (true) {
 
-        std::cout << 1 << std::endl;
+        // inputStream >> frame;
 
-        inputStream >> frame;
+        frame = inputStream;
 
         cv::resize(frame, resized_frame, cv::Size(cols_count, rows_count));
 
@@ -241,17 +247,23 @@ static void convert_stream(const int device_index = 0) {
         if (frame_size.empty()) {
             const cv::Mat current_frame = convert(resized_frame, false, std::nullopt);
             frame_size = cv::Size(current_frame.cols, current_frame.rows);
-            // outputVideo.open(
-            //     new_filename,
-            //     cv::VideoWriter::fourcc('a', 'v', 'c', '1'),
-            //     inputVideo.get(cv::CAP_PROP_FPS),
-            //     frame_size
-            //     );
-            // if (!outputVideo.isOpened()) {
-            //     std::cout << "Could not open output video for writing" << std::endl;
-            //     return false;
-            // }
-            // outputVideo.write(current_frame);
+
+            std::cout << std::endl << "Frame size: " << frame_size << std::endl;
+
+            outputStream.open(
+                "/dev/video10",
+                cv::CAP_V4L2,
+                cv::VideoWriter::fourcc('Y','U','Y','V'),
+                30,
+                frame_size);
+
+            if (!outputStream.isOpened()) {
+                std::cout << "Could not open virtual camera output" << std::endl;
+                return;
+            }
+
+            outputStream.write(current_frame);
+
             cv::imshow(
             "Test",
             current_frame
@@ -263,6 +275,8 @@ static void convert_stream(const int device_index = 0) {
             break;
         }
 
+        outputStream.write(convert(resized_frame, false, std::nullopt));
+
         cv::imshow(
             "Test",
             convert(resized_frame, false, std::nullopt)
@@ -272,6 +286,10 @@ static void convert_stream(const int device_index = 0) {
             std::cout << std::endl << "Exiting..." << std::endl;
             break;
         }
+
+        std::chrono::duration<double> frame_duration = std::chrono::high_resolution_clock::now() - previous_frame_end;
+        std::cout << "\r" << 1/frame_duration.count() << " FPS" << "\t" << std::flush;
+        previous_frame_end = std::chrono::high_resolution_clock::now();
     }
 
     std::cout << "Stream ended" << std::endl;
